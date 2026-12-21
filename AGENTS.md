@@ -100,12 +100,12 @@ EPCmind/ (Repository Root)
 |---|---|---|
 | **Backend API** | Python 3.10+, FastAPI | `fastapi==0.139.2`, `uvicorn==0.51.0`, `pydantic==2.13.4`, `python-multipart==0.0.32` |
 | **Vector Database** | ChromaDB (Persistent) | `chromadb==1.5.9` (collection: `epc_documents`, default path: `./chroma_db`) |
-| **Document Parsers** | Python libraries | `python-docx==1.2.0`, `pypdf==6.14.2`, `pandas==3.0.3`, `html2text==2024.2.26` |
+| **Document Parsers** | Python libraries | `python-docx==1.2.0`, `pypdf==6.21.4`, `pandas==3.0.3`, `html2text==2024.2.26` |
 | **Active LLM Router** | Qwen 2.5 | Dual-mode: Cloud via Colab/ngrok (`QWEN_API_URL`) or local Ollama (`qwen2.5:3b`) |
 | **Embeddings** | SentenceTransformer | `all-MiniLM-L6-v2` (384 dimensions), local GPU/CUDA auto-detection |
 | **Email Sync** | Python standard library | `imaplib` (IMAP4_SSL), RFC-2047 decoding, MIME multipart extraction |
 | **Security Sandbox** | Subprocess isolation | Magic-byte signature checking, zip-bomb validation (200MB limit) |
-| **Dashboard UI** | React 18, Vite 5 | Tailwind CSS v3, GSAP 3.12, `@gsap/react`, Axios 1.18, React Router v6 |
+| **Dashboard UI** | React 18, Vite 6 | Tailwind CSS v3, GSAP 3.12, `@gsap/react`, Axios 1.20, React Router v7 |
 | **Landing UI** | React 19, Vite 6 | Tailwind CSS v4, GSAP 3.12, React Router v7 |
 
 ---
@@ -219,7 +219,7 @@ def embed_text(text: str) -> list[float]: ...
 
 ### Prerequisites
 - Python 3.10+
-- Node.js 18+ and npm
+- Node.js 20+ and npm
 - Ollama with model `qwen2.5:3b`, OR an active Colab/ngrok Qwen tunnel URL.
 - (Optional) NVIDIA GPU with CUDA driver for accelerated vector embeddings.
 
