@@ -89,7 +89,7 @@
       <g transform="translate(666 276)">
         <rect width="145" height="80" rx="13" fill="#073d36" stroke="#14b8a6"/>
         <text x="72.5" y="32" text-anchor="middle" fill="#ccfbf1" font-size="15" font-weight="700">Vector DB</text>
-        <text x="72.5" y="56" text-anchor="middle" fill="#5eead4" font-size="12">Gemini + ChromaDB</text>
+        <text x="72.5" y="56" text-anchor="middle" fill="#5eead4" font-size="12">SQLite</text>
       </g>
       <g transform="translate(875 238)">
         <rect width="255" height="76" rx="13" fill="#2d256d" stroke="#8b5cf6"/>

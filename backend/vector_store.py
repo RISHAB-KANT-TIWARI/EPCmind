@@ -1,103 +1,222 @@
-import chromadb
-from llm_api_provider import embed_text, embed_text_batch
+import json
+import math
 import os
-CHROMA_PATH = os.getenv("CHROMA_PATH", "./chroma_db")
+import sqlite3
+from contextlib import contextmanager
 
-os.makedirs(CHROMA_PATH, exist_ok=True)
-_chroma_client = chromadb.PersistentClient(path=CHROMA_PATH)
-_collection = _chroma_client.get_or_create_collection(name="epc_documents")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+VECTOR_DB_PATH = os.getenv(
+    "VECTOR_DB_PATH",
+    os.path.join(BASE_DIR, "vector_store.sqlite3"),
+)
+os.makedirs(os.path.dirname(os.path.abspath(VECTOR_DB_PATH)), exist_ok=True)
+
+
+@contextmanager
+def _connection():
+    connection = sqlite3.connect(VECTOR_DB_PATH, timeout=30)
+    connection.row_factory = sqlite3.Row
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def _initialize_db():
+    with _connection() as connection:
+        connection.execute("PRAGMA journal_mode = WAL")
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chunks (
+                id TEXT PRIMARY KEY,
+                text TEXT NOT NULL,
+                embedding TEXT NOT NULL,
+                document_id TEXT NOT NULL,
+                document_type TEXT NOT NULL,
+                metadata TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_chunks_document_id ON chunks(document_id)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_chunks_document_type ON chunks(document_type)"
+        )
+
+
+def _vector_to_json(vector):
+    return json.dumps([float(value) for value in vector], separators=(",", ":"))
+
+
+def _save_vectors(records):
+    with _connection() as connection:
+        connection.executemany(
+            """
+            INSERT INTO chunks (id, text, embedding, document_id, document_type, metadata)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                text = excluded.text,
+                embedding = excluded.embedding,
+                document_id = excluded.document_id,
+                document_type = excluded.document_type,
+                metadata = excluded.metadata
+            """,
+            [
+                (
+                    record["id"],
+                    record["text"],
+                    _vector_to_json(record["embedding"]),
+                    record["metadata"]["document_id"],
+                    record["metadata"]["document_type"],
+                    json.dumps(record["metadata"], ensure_ascii=False),
+                )
+                for record in records
+            ],
+        )
+
+
+def import_vectors(records):
+    """Store existing embeddings during the one-time ChromaDB migration."""
+    for record in records:
+        if (
+            "id" not in record
+            or "text" not in record
+            or record.get("embedding") is None
+            or not record.get("metadata")
+        ):
+            raise ValueError("Every migrated chunk must include an embedding and metadata.")
+        if not record["metadata"].get("document_id") or not record["metadata"].get("document_type"):
+            raise ValueError("Every migrated chunk must include its document ID and type.")
+    _save_vectors(records)
 
 
 def add_chunks(chunks: list[dict]):
-    ids = [c["chunk_id"] for c in chunks]
-    texts = [c["text"] for c in chunks]
-    embeddings = embed_text_batch(texts)
-    metadatas = [{
-        "filename": c["filename"],
-        "document_id": c["document_id"],
-        "stored_filename": c["stored_filename"],
-        "filetype": c["filetype"],
-        "doc_type": c["doc_type"],
-        "document_type": c["document_type"],
-    } for c in chunks]
+    if not chunks:
+        return
 
-    _collection.add(ids=ids, documents=texts, metadatas=metadatas, embeddings=embeddings)
+    from llm_api_provider import embed_text_batch
+
+    embeddings = embed_text_batch([chunk["text"] for chunk in chunks])
+    if len(embeddings) != len(chunks):
+        raise RuntimeError("Embedding provider returned a different number of vectors than chunks.")
+
+    _save_vectors([
+        {
+            "id": chunk["chunk_id"],
+            "text": chunk["text"],
+            "embedding": embeddings[index],
+            "metadata": {
+                "filename": chunk["filename"],
+                "document_id": chunk["document_id"],
+                "stored_filename": chunk["stored_filename"],
+                "filetype": chunk["filetype"],
+                "doc_type": chunk["doc_type"],
+                "document_type": chunk["document_type"],
+            },
+        }
+        for index, chunk in enumerate(chunks)
+    ])
+
 
 def search(query: str, n_results: int = 8, filter_document_type: str = None):
-    query_embedding = embed_text(query)
-    where_filter = {"document_type": filter_document_type} if filter_document_type else None
+    if n_results <= 0:
+        return []
 
-    results = _collection.query(
-        query_embeddings=[query_embedding],
-        n_results=n_results,
-        where=where_filter,
-    )
+    from llm_api_provider import embed_text
+
+    query_embedding = [float(value) for value in embed_text(query)]
+    sql = "SELECT text, embedding, metadata FROM chunks"
+    parameters = ()
+    if filter_document_type:
+        sql += " WHERE document_type = ?"
+        parameters = (filter_document_type,)
+
+    with _connection() as connection:
+        rows = connection.execute(sql, parameters).fetchall()
 
     matches = []
-    for i in range(len(results["ids"][0])):
+    for row in rows:
+        embedding = json.loads(row["embedding"])
+        if len(embedding) != len(query_embedding):
+            raise ValueError("Stored and query embeddings have different dimensions.")
+        distance = math.fsum(
+            (stored - query_value) ** 2
+            for stored, query_value in zip(embedding, query_embedding)
+        )
         matches.append({
-            "text": results["documents"][0][i],
-            "metadata": results["metadatas"][0][i],
-            "distance": results["distances"][0][i],
+            "text": row["text"],
+            "metadata": json.loads(row["metadata"]),
+            "distance": distance,
         })
-    return matches
+
+    matches.sort(key=lambda result: result["distance"])
+    return matches[:n_results]
 
 
 def list_documents():
-    """
-    Groups all stored chunks by document_id (NOT filename — two
-    uploads can share a filename but never a document_id).
-    """
-    all_data = _collection.get(include=["metadatas"])
+    with _connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT document_id, metadata, COUNT(*) AS chunk_count
+            FROM chunks
+            GROUP BY document_id
+            ORDER BY document_id
+            """
+        ).fetchall()
 
-    grouped = {}
-    for metadata in all_data["metadatas"]:
-        doc_id = metadata["document_id"]
-        if doc_id not in grouped:
-            grouped[doc_id] = {
-                "document_id": doc_id,
-                "filename": metadata["filename"],
-                "stored_filename": metadata.get("stored_filename"),
-                "document_type": metadata["document_type"],
-                "filetype": metadata["filetype"],
-                "chunk_count": 0,
-            }
-        grouped[doc_id]["chunk_count"] += 1
-
-    return list(grouped.values())
+    documents = []
+    for row in rows:
+        metadata = json.loads(row["metadata"])
+        documents.append({
+            "document_id": row["document_id"],
+            "filename": metadata["filename"],
+            "stored_filename": metadata.get("stored_filename"),
+            "document_type": metadata["document_type"],
+            "filetype": metadata["filetype"],
+            "chunk_count": row["chunk_count"],
+        })
+    return documents
 
 
 def get_stats():
-    documents = list_documents()
-    total_documents = len(documents)
-    total_chunks = sum(doc["chunk_count"] for doc in documents)
-
-    return {
-        "total_documents": total_documents,
-        "total_chunks": total_chunks,
-    }
+    with _connection() as connection:
+        row = connection.execute(
+            "SELECT COUNT(DISTINCT document_id), COUNT(*) FROM chunks"
+        ).fetchone()
+    return {"total_documents": row[0], "total_chunks": row[1]}
 
 
 def delete_document(document_id: str):
-    """
-    Removes all chunks belonging to a specific upload (by document_id,
-    not filename) from ChromaDB.
-    """
-    _collection.delete(where={"document_id": document_id})
+    with _connection() as connection:
+        connection.execute("DELETE FROM chunks WHERE document_id = ?", (document_id,))
+
 
 def get_document_chunks(document_id: str):
-    """
-    Returns ALL chunks of one specific document (no semantic search) —
-    used when the user has explicitly selected a single document to
-    ask about, so nothing gets missed.
-    """
-    data = _collection.get(
-        where={"document_id": document_id},
-        include=["documents", "metadatas"],
-    )
+    with _connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT id, text, metadata
+            FROM chunks
+            WHERE document_id = ?
+            """,
+            (document_id,),
+        ).fetchall()
 
-    items = list(zip(data["ids"], data["documents"], data["metadatas"]))
-    # chunk_id format is "{document_id}_{index}" — sort by that index
-    items.sort(key=lambda x: int(x[0].split("_")[-1]))
+    chunks = [
+        {
+            "id": row["id"],
+            "text": row["text"],
+            "metadata": json.loads(row["metadata"]),
+        }
+        for row in rows
+    ]
+    chunks.sort(key=lambda chunk: int(chunk["id"].rsplit("_", 1)[-1]))
+    return [{"text": chunk["text"], "metadata": chunk["metadata"]} for chunk in chunks]
 
-    return [{"text": text, "metadata": meta} for _, text, meta in items]
+
+_initialize_db()

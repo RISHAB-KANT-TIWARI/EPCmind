@@ -18,7 +18,7 @@ EPCmind resolves engineering information fragmentation across data centre EPC de
 **Key Capabilities:**
 - **Ask Documents (Grounded RAG):** Natural-language Q&A across project documents with source-level citations and semantic distance thresholding (`MAX_DISTANCE = 1.5`).
 - **Compliance Check:** Automated comparison of vendor submittals against technical specifications with `Match`, `Deviation`, and `Cannot verify` statuses, ranked by severity (`Critical`, `Moderate`, `Low`).
-- **Automated Email Sync & On-Demand Ingestion:** IMAP integration for Gmail fetching inbox correspondence into persistent storage, sandboxing attachments, and indexing selected emails into ChromaDB as `"Email"` documents.
+- **Automated Email Sync & On-Demand Ingestion:** IMAP integration for Gmail fetching inbox correspondence into persistent storage, sandboxing attachments, and indexing selected emails into the SQLite vector store as `"Email"` documents.
 - **Format-Aware Ingestion & Sandboxing:** Extraction preserving headings, tables, and rows from `.docx`, `.pdf`, `.xlsx`, `.csv`, `.txt`, and `.md` with magic-byte and zip-bomb validation.
 - **Persistent State Portals:** React 18 Dashboard with elevated chat state that survives route navigation, alongside a React 19 Landing experience.
 
@@ -32,7 +32,7 @@ EPCmind resolves engineering information fragmentation across data centre EPC de
   - [compilance.py](file:///c:/Users/shubh/Desktop/SIH%20pro/EPCmind/backend/compilance.py): Specification vs. Submittal compliance audit engine and JSON caching.
   - [email_ingest.py](file:///c:/Users/shubh/Desktop/SIH%20pro/EPCmind/backend/email_ingest.py): Gmail IMAP fetching, email store management (`email_store.json`), and sandboxed attachment ingestion.
   - [sandbox_check.py](file:///c:/Users/shubh/Desktop/SIH%20pro/EPCmind/backend/sandbox_check.py): Isolated security validation (magic-byte signature validation and zip-bomb guards).
-  - [vector_store.py](file:///c:/Users/shubh/Desktop/SIH%20pro/EPCmind/backend/vector_store.py): ChromaDB client (`./chroma_db`), embedding indexing, metadata tracking, and vector search.
+  - [vector_store.py](file:///c:/Users/shubh/Desktop/SIH%20pro/EPCmind/backend/vector_store.py): SQLite vector store (`./vector_store.sqlite3`), embedding indexing, metadata tracking, and vector search.
   - [chunker.py](file:///c:/Users/shubh/Desktop/SIH%20pro/EPCmind/backend/chunker.py): Title-preserving, table-safe section chunking and document classification (including `Email`).
   - [exctractors.py](file:///c:/Users/shubh/Desktop/SIH%20pro/EPCmind/backend/exctractors.py): Universal document extraction for Word, PDF, Excel, and plain text.
   - [llm_api_provider.py](file:///c:/Users/shubh/Desktop/SIH%20pro/EPCmind/backend/llm_api_provider.py): Dual-mode LLM router (Colab/ngrok Qwen or local Ollama `qwen2.5:3b`) and local `all-MiniLM-L6-v2` embeddings with CUDA auto-detection.
@@ -54,7 +54,7 @@ cd backend
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-python ingest.py             # Index sample documents into ChromaDB
+python ingest.py             # Index sample documents into SQLite
 uvicorn main:app --reload --port 8000
 ```
 
@@ -80,7 +80,7 @@ npm run dev -- --port 5174   # http://localhost:5174
    - If `QWEN_API_URL` is set in `.env` → routes to Google Colab / ngrok Qwen endpoint.
    - If `QWEN_API_URL` is commented out → routes to local Ollama (`qwen2.5:3b`).
    - Embeddings run locally via `SentenceTransformer("all-MiniLM-L6-v2")` (384 dimensions) using GPU when available.
-2. **Email Ingestion Discipline**: Emails are synced automatically to `email_store.json` but must NOT be automatically added to ChromaDB without user consent. Ingestion is triggered per-email via `POST /email/ingest/{uid}`.
+2. **Email Ingestion Discipline**: Emails are synced automatically to `email_store.json` but must NOT be automatically added to SQLite without user consent. Ingestion is triggered per-email via `POST /email/ingest/{uid}`.
 3. **Security Pipeline**: All document uploads and email attachments must pass through [sandbox_check.py](file:///c:/Users/shubh/Desktop/SIH%20pro/EPCmind/backend/sandbox_check.py) before extraction and vector storage.
 4. **Grounded Citations & Distance Thresholding**: Keep `MAX_DISTANCE = 1.5` in [rag.py](file:///c:/Users/shubh/Desktop/SIH%20pro/EPCmind/backend/rag.py) and [main.py](file:///c:/Users/shubh/Desktop/SIH%20pro/EPCmind/backend/main.py). If no chunks fall within the threshold, return `"No relevant information found in the documents."` rather than hallucinating.
 5. **Frontend API Layer**: All HTTP calls must remain in [Dashboard/src/api/client.js](file:///c:/Users/shubh/Desktop/SIH%20pro/EPCmind/Dashboard/src/api/client.js); never use raw `fetch` or `axios` in component files.

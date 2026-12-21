@@ -92,9 +92,7 @@ export const uploadDocument = (file, onProgress) => {
  *     { filename, document_type, chunk_count, ingested_at }, ...
  *   ]
  * }
- * Easiest way to build this on your side: query ChromaDB's
- * collection.get() and group metadata by filename, or just keep
- * a simple list in a small JSON/SQLite table as you ingest.
+ * The backend reads the SQLite vector store and groups metadata by document.
  */
 export const getDocuments = () => client.get("/documents");
 
@@ -106,12 +104,8 @@ export const getDocuments = () => client.get("/documents");
  *   total_chunks: number,
  *   deviations_found: number   // from the last compliance check run, or cumulative
  * }
- * Cheapest implementation: total_chunks = collection.count() in
- * ChromaDB, total_documents = distinct filenames in metadata,
- * deviations_found = count of "Deviation" status from your last
- * compliance-check result (store it somewhere, even a JSON file).
- * Don't over-engineer this — a hardcoded/estimated number for the
- * demo is fine if you're short on time.
+ * The backend reads document and chunk totals from SQLite and counts
+ * deviations from the last compliance-check result.
  */
 export const getStats = () => client.get("/stats");
 

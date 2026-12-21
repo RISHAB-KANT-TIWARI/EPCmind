@@ -8,7 +8,7 @@ from fastapi import HTTPException
 
 from exctractors import extract_file
 from llm_api_provider import ask_ai
-from vector_store import list_documents, _collection
+from vector_store import list_documents, get_document_chunks
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", os.path.join(BASE_DIR, "uploaded_docs"))
@@ -17,12 +17,8 @@ MAX_COMPLIANCE_CHARS = int(os.getenv("MAX_COMPLIANCE_CHARS", 150000))
 
 
 def _get_chunks_text(document_id: str) -> str:
-    """Retrieve and concatenate all chunk texts for a document from ChromaDB."""
-    results = _collection.get(
-        where={"document_id": document_id},
-        include=["documents"],
-    )
-    return "\n".join(results.get("documents", []))
+    """Retrieve and concatenate all chunk texts for a document."""
+    return "\n".join(chunk["text"] for chunk in get_document_chunks(document_id))
 
 
 def run_compliance_check(document_ids: list[str]):
@@ -43,7 +39,7 @@ def run_compliance_check(document_ids: list[str]):
 
         doc = all_docs[doc_id]
 
-        # Email documents have no file on disk — pull text from ChromaDB chunks
+        # Email documents have no file on disk — pull text from vector-store chunks
         if doc["document_type"] == "Email":
             text = _get_chunks_text(doc_id)
             if not text.strip():

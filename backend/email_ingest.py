@@ -2,7 +2,7 @@
 email_ingest.py
 ---------------
 Handles fetching emails from Gmail via IMAP and ingesting them (or their
-attachments) into ChromaDB on demand.
+attachments) into the local vector store on demand.
 
 Key design decisions:
 - Emails are FETCHED automatically on a schedule but NOT auto-ingested.
@@ -229,7 +229,7 @@ def _sandbox_process_file(save_path: str) -> Optional[dict]:
 def sync_emails() -> dict:
     """
     Connect to Gmail IMAP, fetch ALL emails we haven't stored yet,
-    and persist their metadata + body text.  Does NOT ingest into ChromaDB.
+    and persist their metadata + body text. Does NOT add them to the vector store.
 
     Returns: { fetched: int, errors: list[str] }
     """
@@ -326,11 +326,11 @@ def sync_emails() -> dict:
     return {"fetched": fetched, "errors": errors}
 
 
-# ── per-email ingest into ChromaDB ──────────────────────────────────────────
+# ── per-email vector-store ingest ────────────────────────────────────────────
 
 def ingest_email(uid: str) -> dict:
     """
-    Ingest a single previously-fetched email (by UID) into ChromaDB.
+    Ingest a single previously-fetched email (by UID) into the vector store.
     Ingests:
       1. The email body as an unstructured "Email" document.
       2. Each allowed attachment, run through sandbox -> extract -> chunk.
