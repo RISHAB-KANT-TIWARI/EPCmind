@@ -3,6 +3,9 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -10,7 +13,7 @@
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
-    "axios": "^1.18.1",
+    "axios": "^1.20.0",
     "gsap": "^3.12.7",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
@@ -20,8 +23,8 @@
     "@tailwindcss/postcss": "^4.3.3",
     "@vitejs/plugin-react": "^4.5.2",
     "autoprefixer": "^10.5.4",
-    "postcss": "^8.5.19",
+    "postcss": "^8.5.23",
     "tailwindcss": "^4.3.3",
-    "vite": "^6.3.5"
+    "vite": "^6.4.6"
   }
 }

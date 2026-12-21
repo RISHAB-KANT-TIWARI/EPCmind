@@ -287,9 +287,9 @@ flowchart TB
 | **Local Embeddings** | SentenceTransformer | `BAAI/bge-small-en-v1.5` / `all-MiniLM-L6-v2` (Auto PyTorch CUDA / CPU) |
 | **LLM Inference** | Qwen 2.5 / Ollama / Gemini | Dual-Mode: Colab/ngrok tunnel (`QWEN_API_URL`), local Ollama (`qwen2.5:3b`), or Gemini |
 | **Email Sync** | Python `imaplib`, `email` | RFC-2047 decoding, MIME parsing, `html2text==2024.2.26` |
-| **Document Parsers** | Multi-Format Parsers | `python-docx==1.2.0`, `pypdf==6.14.2`, `pandas==3.0.3` |
+| **Document Parsers** | Multi-Format Parsers | `python-docx==1.2.0`, `pypdf==6.21.4`, `pandas==3.0.3` |
 | **Sandbox Security** | Subprocess Isolation | Magic-byte signature checking, Zip-bomb prevention (200MB ceiling) |
-| **Engineering Dashboard** | React 18, Vite 5 | Tailwind CSS v3, GSAP 3.12, `@gsap/react`, Axios 1.18, React Router v6 |
+| **Engineering Dashboard** | React 18, Vite 6 | Tailwind CSS v3, GSAP 3.12, `@gsap/react`, Axios 1.20, React Router v7 |
 | **Product Landing** | React 19, Vite 6 | Tailwind CSS v4, GSAP 3.12, React Router v7 |
 
 ---
@@ -298,7 +298,7 @@ flowchart TB
 
 ### Prerequisites
 - **Python 3.10+**
-- **Node.js 18+** and `npm`
+- **Node.js 20+** and `npm`
 - **Ollama** installed with model `qwen2.5:3b` (`ollama run qwen2.5:3b`) **OR** an active Colab/ngrok Qwen tunnel URL.
 - *(Optional)* NVIDIA GPU with CUDA drivers for fast embedding calculation.
 
