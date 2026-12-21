@@ -18,7 +18,6 @@ from rag import ask_with_rag
 from compilance import run_compliance_check
 from vector_store import add_chunks
 from vector_store import search
-from vector_store import _collection
 from vector_store import list_documents, delete_document, get_document_chunks
 from vector_store import get_stats
 from chunker import chunk_document
@@ -218,7 +217,7 @@ class DeleteConfirmedRequest(BaseModel):
 def agent_delete_confirmed(req: DeleteConfirmedRequest):
     """
     Only called AFTER the user has explicitly confirmed — reuses the exact
-    same delete logic (ChromaDB + disk) as the manual Remove button.
+    same delete logic (vector store + disk) as the manual Remove button.
     """
     docs = list_documents()
     deleted = []

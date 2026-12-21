@@ -6,6 +6,7 @@ backend/*.pyc
 # Backend data & secrets (session-specific, should never be committed)
 backend/.env
 backend/chroma_db/
+backend/vector_store.sqlite3*
 backend/uploaded_docs/
 backend/compliance_results/
 backend/last_compliance_check.json

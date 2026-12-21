@@ -8,7 +8,7 @@
 [![React 18](https://img.shields.io/badge/React-18.3-61DAFB?style=for-the-badge&logo=react&logoColor=black)](./Dashboard)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.139-009688?style=for-the-badge&logo=fastapi&logoColor=white)](./backend)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
-[![ChromaDB](https://img.shields.io/badge/Vector_DB-ChromaDB_1.5-FF6B35?style=for-the-badge)](https://www.trychroma.com/)
+[![SQLite](https://img.shields.io/badge/Vector_DB-SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![Qwen 2.5](https://img.shields.io/badge/LLM-Qwen_2.5_/_Ollama-8A2BE2?style=for-the-badge)](https://ollama.com/)
 [![Gmail IMAP](https://img.shields.io/badge/Gmail-IMAP_Sync-EA4335?style=for-the-badge&logo=gmail&logoColor=white)](#-gmail-correspondence-sync--on-demand-ingestion)
 [![Live Demo](https://img.shields.io/badge/Live_Demo-epcmind.netlify.app-00C7B7?style=for-the-badge&logo=netlify&logoColor=white)](https://epcmind.netlify.app/)
@@ -132,7 +132,7 @@ Site engineering decisions, concession requests, and submittal clarifications fr
 
 ```
 ┌─────────────────┐      IMAP / SSL       ┌────────────────────────┐      Sandbox Check      ┌─────────────────────┐
-│   Gmail Inbox   │ ───────────────────>  │   email_store.json     │  ────────────────────>  │  ChromaDB Vectors   │
+│   Gmail Inbox   │ ───────────────────>  │   email_store.json     │  ────────────────────>  │  SQLite Vectors     │
 │  (Site Emails)  │   Auto Polling / Sync │  (Local Metadata Store)│   Engineer-Approved     │   + Grounded RAG    │
 └─────────────────┘                       └────────────────────────┘   "Ingest" Trigger      └─────────────────────┘
 ```
@@ -140,12 +140,12 @@ Site engineering decisions, concession requests, and submittal clarifications fr
 ### 🧠 Key Architectural Principles
 
 1. **No Automatic Vector Pollution (Human-in-the-Loop):**  
-   Emails are automatically synced and displayed in the **Emails** view, but **NEVER automatically written to the ChromaDB vector database**. This prevents spam, out-of-office replies, and informal chitchat from degrading RAG retrieval quality.
+   Emails are automatically synced and displayed in the **Emails** view, but **NEVER automatically written to the SQLite vector store**. This prevents spam, out-of-office replies, and informal chitchat from degrading RAG retrieval quality.
 2. **On-Demand Single-Click Ingestion:**  
    When a relevant technical clarification arrives, the project engineer clicks **"Ingest"** on that specific email card.
 3. **Dual Ingestion Flow:**
    - **Email Body:** Cleaned via `html2text`, labeled as document type `Email`, and indexed.
-   - **Attachments:** Automatically extracted from raw MIME bytes, passed through the security sandbox, parsed, chunked, and embedded into ChromaDB with proper document tags.
+   - **Attachments:** Automatically extracted from raw MIME bytes, passed through the security sandbox, parsed, chunked, and embedded into SQLite with proper document tags.
 4. **Persistent State & Deduplication:**  
    `backend/email_store.json` tracks `fetched_uids` and `ingested_uids`. Duplicate fetches and double-ingestions are prevented across server restarts.
 5. **Background Polling Loop:**  
@@ -188,7 +188,7 @@ EMAIL_POLL_INTERVAL_MINUTES=5
 2. Navigate to the **Emails** page in the Dashboard (`http://localhost:5173/emails`).
 3. Click the **"Sync Now"** button in the top-right corner.
 4. EPCmind connects to Gmail over IMAP SSL, retrieves the latest email threads, extracts headers (Subject, Sender, Date) and attachment names, and displays them in the UI.
-5. Click **"Ingest"** on any email with project relevance to index its body and attachments directly into ChromaDB!
+5. Click **"Ingest"** on any email with project relevance to index its body and attachments directly into SQLite!
 
 ---
 
@@ -217,7 +217,7 @@ flowchart TB
 
     subgraph EMBEDDINGS["Vector Store & Embeddings"]
         SentenceTransformers["Local Embeddings<br/>(BAAI/bge-small-en-v1.5 / CUDA)"]
-        ChromaStore[("Persistent ChromaDB<br/>epc_documents collection")]
+        SQLiteStore[("Persistent SQLite<br/>vector_store.sqlite3")]
         EmailStore[("email_store.json<br/>Persistent Metadata Cache")]
     end
 
@@ -283,7 +283,7 @@ flowchart TB
 | Layer | Technologies Used | Key Libraries & Specifications |
 |---|---|---|
 | **Backend API** | Python 3.10+, FastAPI | `fastapi==0.139.2`, `uvicorn==0.51.0`, `pydantic==2.13.4`, `python-multipart` |
-| **Vector Database** | ChromaDB (Persistent) | `chromadb==1.5.9` (collection: `epc_documents`, stored at `./chroma_db`) |
+| **Vector Database** | SQLite (Persistent) | Built-in Python `sqlite3`, stored at `backend/vector_store.sqlite3` |
 | **Local Embeddings** | SentenceTransformer | `BAAI/bge-small-en-v1.5` / `all-MiniLM-L6-v2` (Auto PyTorch CUDA / CPU) |
 | **LLM Inference** | Qwen 2.5 / Ollama / Gemini | Dual-Mode: Colab/ngrok tunnel (`QWEN_API_URL`), local Ollama (`qwen2.5:3b`), or Gemini |
 | **Email Sync** | Python `imaplib`, `email` | RFC-2047 decoding, MIME parsing, `html2text==2024.2.26` |
@@ -313,6 +313,17 @@ cd EPCmind
 ---
 
 ### Step 2: Backend Setup
+
+#### Existing ChromaDB installations
+
+Stop the backend and back up `chroma_db/`. Activate your existing backend environment, change to `backend/`, then migrate and remove ChromaDB:
+```bash
+cd backend
+python migrate_chroma_to_sqlite.py
+python -m pip uninstall chromadb
+python -m pip install -r requirements.txt
+```
+This copies the current vectors into SQLite and leaves the ChromaDB files untouched, then removes ChromaDB from the environment. New installations can skip this step.
 
 1. **Create and activate a virtual environment:**
    ```bash
@@ -357,7 +368,7 @@ cd EPCmind
    FRONTEND_URL=http://localhost:5173
    ```
 
-4. **Index sample EPC documents into ChromaDB:**
+4. **Index sample EPC documents into SQLite:**
    ```bash
    python ingest.py
    ```
@@ -419,7 +430,7 @@ Follow this path to demonstrate EPCmind's core capabilities in under two minutes
    - **Submitted:** 10 minutes at full rated load (500 kW)
    - **Status:** Deviation · **Severity:** Critical
 4. **Site Correspondence Sync (`/emails`):**  
-   Navigate to the **Emails** view. Click **Sync Now** to pull incoming site technical queries. Click **Ingest** on an email to seamlessly index its message and attachments into ChromaDB.
+   Navigate to the **Emails** view. Click **Sync Now** to pull incoming site technical queries. Click **Ingest** on an email to index its message and attachments into the SQLite vector store.
 5. **Agentic Interaction (`/ask`):**  
    Type: *"What is the warranty period in the UPS submittal?"*  
    Watch EPCmind identify the document context and return the exact contractual warranty terms.
@@ -499,7 +510,7 @@ curl -X POST http://localhost:8000/upload \
 ```
 
 #### `DELETE /documents/{document_id}`
-Delete a document from ChromaDB and remove its local file.
+Delete a document from SQLite and remove its local file.
 ```bash
 curl -X DELETE http://localhost:8000/documents/doc_submittal_id_456
 ```
@@ -521,7 +532,7 @@ curl -X POST http://localhost:8000/email/sync
 ```
 
 #### `POST /email/ingest/{uid}`
-Ingest a specific email body and attachments into ChromaDB.
+Ingest a specific email body and attachments into SQLite.
 ```bash
 curl -X POST http://localhost:8000/email/ingest/1482
 ```
@@ -566,7 +577,7 @@ EPCmind/
 │   │   ├── UPS_Vendor_Submittal_26-33-53-01.pdf# Vendor submittal (10-min autonomy deviation)
 │   │   ├── UPS_Procurement_Schedule.xlsx       # Procurement & FAT milestones
 │   │   └── UPS_RFI_Log.xlsx                    # Project RFI tracker
-│   ├── chroma_db/             # Local persistent ChromaDB vector store
+│   ├── vector_store.sqlite3   # Local persistent SQLite vector store
 │   ├── uploaded_docs/         # Storage for uploaded files
 │   ├── main.py                # REST endpoints, CORS, background email poller
 │   ├── rag.py                 # Grounded RAG with strict L2 thresholding
@@ -574,7 +585,7 @@ EPCmind/
 │   ├── email_ingest.py        # Gmail IMAP sync, email store, on-demand ingestion
 │   ├── email_store.json       # Persistent store for fetched & ingested emails
 │   ├── sandbox_check.py       # Isolated security sandbox (magic bytes, zip-bomb)
-│   ├── vector_store.py        # ChromaDB client, embeddings, metadata filters
+│   ├── vector_store.py        # SQLite storage, embeddings, metadata filters
 │   ├── chunker.py             # Section-aware & table-aware chunking
 │   ├── exctractors.py         # Multi-format parsers (PDF, DOCX, XLSX, CSV, TXT)
 │   ├── llm_api_provider.py    # Dual-mode LLM router (Qwen 2.5 / Ollama / Gemini)

@@ -37,7 +37,7 @@ EPCmind/ (Repository Root)
 │   │   ├── UPS_Vendor_Submittal_26-33-53-01.pdf# Vendor submittal (deviates with 10-min battery)
 │   │   ├── UPS_Procurement_Schedule.xlsx       # Procurement & FAT milestones
 │   │   └── UPS_RFI_Log.xlsx                    # RFI tracking spreadsheet
-│   ├── chroma_db/             # Persistent ChromaDB vector database files
+│   ├── vector_store.sqlite3   # Persistent local vector database
 │   ├── uploaded_docs/         # Storage for documents uploaded via POST /upload
 │   ├── main.py                # FastAPI endpoints, CORS, background email poller
 │   ├── rag.py                 # Grounded Q&A prompt assembly & semantic distance filter
@@ -45,11 +45,11 @@ EPCmind/ (Repository Root)
 │   ├── email_ingest.py        # Gmail IMAP sync, email store, on-demand ingestion
 │   ├── email_store.json       # Persistent metadata store for fetched and ingested emails
 │   ├── sandbox_check.py       # Isolated security validator (magic bytes, zip-bomb defense)
-│   ├── vector_store.py        # ChromaDB client, embeddings, metadata, and search
+│   ├── vector_store.py        # SQLite storage, embeddings, metadata, and search
 │   ├── chunker.py             # Section-aware & table-aware chunking and classification
 │   ├── exctractors.py         # Multi-format parsers (PDF, DOCX, XLSX, CSV, TXT)
 │   ├── llm_api_provider.py    # Dual-mode LLM router (Colab/ngrok or Ollama) & local embeddings
-│   ├── ingest.py              # Ingestion script to populate ChromaDB from Sample_docs
+│   ├── ingest.py              # Ingestion script to populate SQLite from Sample_docs
 │   ├── last_compliance_check.json # Cached results from the last compliance check run
 │   ├── requirements.txt       # Python dependencies
 │   ├── Dockerfile             # Container configuration for backend deployment
@@ -99,7 +99,7 @@ EPCmind/ (Repository Root)
 | Layer | Primary Technologies | Key Libraries & Specifications |
 |---|---|---|
 | **Backend API** | Python 3.10+, FastAPI | `fastapi==0.139.2`, `uvicorn==0.51.0`, `pydantic==2.13.4`, `python-multipart==0.0.32` |
-| **Vector Database** | ChromaDB (Persistent) | `chromadb==1.5.9` (collection: `epc_documents`, default path: `./chroma_db`) |
+| **Vector Database** | SQLite (Persistent) | Python `sqlite3`, database at `backend/vector_store.sqlite3` |
 | **Document Parsers** | Python libraries | `python-docx==1.2.0`, `pypdf==6.21.4`, `pandas==3.0.3`, `html2text==2024.2.26` |
 | **Active LLM Router** | Qwen 2.5 | Dual-mode: Cloud via Colab/ngrok (`QWEN_API_URL`) or local Ollama (`qwen2.5:3b`) |
 | **Embeddings** | SentenceTransformer | `all-MiniLM-L6-v2` (384 dimensions), local GPU/CUDA auto-detection |
@@ -144,11 +144,11 @@ def embed_text(text: str) -> list[float]: ...
   - Loads with `local_files_only=True` after first download to eliminate unnecessary external network requests and prevent httpx connection drops during server reloads.
 
 ### 4.5 Vector Store Operations (`backend/vector_store.py`)
-- Manages persistent ChromaDB client at `./chroma_db` with collection `epc_documents`.
+- Manages the persistent SQLite vector store at `./vector_store.sqlite3`.
 - `add_chunks(chunks)`: Embeds chunk texts and persists them with IDs and metadata (`filename`, `filetype`, `doc_type`, `document_type`, `document_id`).
 - `search(query, n_results=5, filter_document_type=None)`: Performs vector similarity search, optionally filtered by `document_type`.
 - `list_documents()`: Groups chunks by `document_id` to report document inventory and chunk counts.
-- `delete_document(document_id)`: Removes all chunks associated with a specific document from ChromaDB.
+- `delete_document(document_id)`: Removes all chunks associated with a specific document from SQLite.
 
 ### 4.6 Grounded RAG Engine (`backend/rag.py`)
 - Retrieves top matching chunks via `search()`.
@@ -169,9 +169,9 @@ def embed_text(text: str) -> list[float]: ...
 ### 4.8 Email Ingestion Pipeline (`backend/email_ingest.py`)
 - **IMAP Synchronization (`sync_emails`)**: Connects over SSL to Gmail (`IMAP_HOST`, `IMAP_PORT`, `EMAIL_ADDRESS`, `EMAIL_APP_PASSWORD`), fetches new emails, decodes headers (RFC-2047), extracts clean plain text from multipart/HTML bodies via `html2text`, and stores metadata + raw bytes in `email_store.json`.
 - **Background Polling**: An asyncio task (`_email_poll_loop` in `main.py`) executes `sync_emails()` at regular intervals (`EMAIL_POLL_INTERVAL_MINUTES`, default 5 minutes).
-- **On-Demand Manual Ingestion (`ingest_email`)**: Emails are NOT automatically written to ChromaDB to prevent vector pollution. Ingestion is triggered explicitly per-email by the user:
+- **On-Demand Manual Ingestion (`ingest_email`)**: Emails are NOT automatically written to SQLite to prevent vector pollution. Ingestion is triggered explicitly per-email by the user:
   1. Ingests email subject, sender, timestamp, and body text as an `"Email"` document.
-  2. Extracts attachments (`.pdf`, `.docx`, `.xlsx`, `.csv`, `.txt`, `.md`), validates them through `sandbox_check.py`, chunks them, and adds them to ChromaDB.
+  2. Extracts attachments (`.pdf`, `.docx`, `.xlsx`, `.csv`, `.txt`, `.md`), validates them through `sandbox_check.py`, chunks them, and adds them to SQLite.
   3. Updates ingestion status in `email_store.json`.
 
 ### 4.9 REST API Endpoints (`backend/main.py`)
@@ -187,7 +187,7 @@ def embed_text(text: str) -> list[float]: ...
 | `GET` | `/stats` | None | `{"total_documents", "total_chunks", "deviations_found"}` | Dashboard headline metrics |
 | `GET` | `/emails` | None | `{"emails": [...]}` | List fetched email records from store |
 | `POST` | `/email/sync` | None | `{"fetched": int, "errors": [...]}` | Manually trigger IMAP synchronization |
-| `POST` | `/email/ingest/{uid}` | Path param `uid` | `{"chunks_added": int, "errors": [...]}` | Ingest specific email & attachments to ChromaDB |
+| `POST` | `/email/ingest/{uid}` | Path param `uid` | `{"chunks_added": int, "errors": [...]}` | Ingest specific email & attachments to SQLite |
 | `GET` | `/email/status` | None | `{"total_fetched", "total_ingested", "last_sync", ...}` | Email sync summary metrics |
 
 ---
@@ -205,7 +205,7 @@ def embed_text(text: str) -> list[float]: ...
 - **Ask Documents (`pages/AskDocuments.jsx`)**: Interactive grounded chat with document-type filtering, source citation chips, and keyboard shortcut support (`Enter` sends, `Shift+Enter` creates new line).
 - **Compliance Check (`pages/ComplianceCheck.jsx`)**: Left panel configures audit scope with animated radar sweep; right panel displays requirement comparison cards categorized by status and severity.
 - **Documents (`pages/Documents.jsx`)**: Document inventory with chunk counts, delete action, and a drag-and-drop file upload zone with progress feedback.
-- **Emails (`pages/Emails.jsx`)**: Displays fetched emails with sender avatars, date, body preview, attachment badges, a "Sync Now" trigger, and individual "Ingest" buttons for indexing into ChromaDB.
+- **Emails (`pages/Emails.jsx`)**: Displays fetched emails with sender avatars, date, body preview, attachment badges, a "Sync Now" trigger, and individual "Ingest" buttons for indexing into SQLite.
 - **Document Badges (`components/DocumentBadge.jsx`)**: Color-coded badges for document types: Specification (sky), Vendor Submittal (purple), RFI (amber), Procurement Schedule (emerald), Commissioning Record (indigo), and Email (rose).
 
 ### 5.3 Landing Page (`Landing/`)
@@ -240,7 +240,7 @@ source .venv/bin/activate
 
 pip install -r requirements.txt
 
-# Index sample documents into ChromaDB:
+# Index sample documents into SQLite:
 python ingest.py
 
 # Start FastAPI server:
@@ -286,7 +286,7 @@ npm run dev -- --port 5174   # http://localhost:5174
    - All LLM interactions must pass through `ask_ai()` in [llm_api_provider.py](file:///c:/Users/shubh/Desktop/SIH%20pro/EPCmind/backend/llm_api_provider.py).
    - Never import requests, Ollama, or external AI clients directly into `rag.py`, `compilance.py`, or `main.py`.
 2. **Controlled Email Ingestion:**
-   - Emails must NOT be auto-ingested into ChromaDB upon fetch. Ingestion must remain an explicit user action via `POST /email/ingest/{uid}` to prevent polluting the vector index.
+   - Emails must NOT be auto-ingested into SQLite upon fetch. Ingestion must remain an explicit user action via `POST /email/ingest/{uid}` to prevent polluting the vector index.
 3. **Strict Sandbox Pipeline:**
    - All user-uploaded files and email attachments must be validated by [sandbox_check.py](file:///c:/Users/shubh/Desktop/SIH%20pro/EPCmind/backend/sandbox_check.py) prior to parsing and chunking.
 4. **Grounded Retrieval & Distance Thresholding:**
